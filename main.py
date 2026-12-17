@@ -1,44 +1,74 @@
 import os
 
 
-def max_clique(n, adj):
-    # plain branch and bound over bitsets: grow a clique, cut when size + candidates <= best
-    best = 1
-    stack = [(0, (1 << n) - 1)]
-    while stack:
-        size, cand = stack.pop()
-        if size + cand.bit_count() <= best:
-            continue
-        while cand:
-            if size + cand.bit_count() <= best:
-                break
-            low = cand & -cand
-            v = low.bit_length() - 1
-            cand ^= low
-            nxt = cand & adj[v]
-            if nxt:
-                stack.append((size + 1, nxt))
-            elif size + 1 > best:
-                best = size + 1
-    return best
-
-
 def main():
     in_dir = os.environ.get("MAKEFUN_INPUT_DIR") or "/input"
     out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR") or "/output"
     name = [f for f in os.listdir(in_dir) if f.endswith(".in")][0]
     with open(os.path.join(in_dir, name), "rb") as f:
-        data = f.read().split()
+        vals = list(map(int, f.read().split()))
+    B = [1 << i for i in range(64)]
     pos = 1
     out = []
-    for _ in range(int(data[0])):
-        n = int(data[pos]); m = int(data[pos + 1]); pos += 2
+    for _ in range(vals[0]):
+        n = vals[pos]; m = vals[pos + 1]; pos += 2
+        end = pos + 2 * m
+        e = vals[pos:end]; pos = end
+        if m == 0:
+            out.append("1"); continue
+        if 2 * m == n * (n - 1):
+            out.append(str(n)); continue
+        # relabel vertices by degree, highest first, so greedy colouring takes them first
+        deg = [0] * n
+        for x in e:
+            deg[x] += 1
+        order = sorted(range(n), key=deg.__getitem__, reverse=True)
+        rb = [0] * n; ri = [0] * n
+        for i, v in enumerate(order):
+            ri[v] = i; rb[v] = B[i]
         adj = [0] * n
-        for _ in range(m):
-            u = int(data[pos]); v = int(data[pos + 1]); pos += 2
-            adj[u] |= 1 << v
-            adj[v] |= 1 << u
-        out.append(str(max_clique(n, adj)))
+        for u, v in zip(e[::2], e[1::2]):
+            adj[ri[u]] |= rb[v]; adj[ri[v]] |= rb[u]
+        nadj = [~a for a in adj]
+        # lower bound: greedy clique in the new order
+        c = (1 << n) - 1; best = 0
+        while c:
+            best += 1; c &= adj[(c & -c).bit_length() - 1]
+
+        def expand(size, P):
+            # Tomita-style: colour P greedily over bitsets, branch in reverse colour order,
+            # cut when size + colour cannot beat best. Only colours above best - size are kept.
+            nonlocal best
+            kmin = best - size
+            vs = []; cs = []
+            U = P; k = 0
+            while U:
+                k += 1
+                Q = U
+                while Q:
+                    low = Q & -Q
+                    v = low.bit_length() - 1
+                    Q &= nadj[v]
+                    Q ^= low
+                    U ^= low
+                    if k > kmin:
+                        vs.append(v); cs.append(k)
+            i = len(vs)
+            while i:
+                i -= 1
+                if size + cs[i] <= best:
+                    return
+                v = vs[i]
+                NP = P & adj[v]
+                if NP:
+                    if size + 1 + NP.bit_count() > best:
+                        expand(size + 1, NP)
+                elif size + 1 > best:
+                    best = size + 1
+                P ^= B[v]
+
+        expand(0, (1 << n) - 1)
+        out.append(str(best))
     with open(os.path.join(out_dir, name[:-3] + ".out"), "w") as f:
         f.write("\n".join(out) + "\n")
 
